@@ -1,14 +1,11 @@
 package com.iqbal.layarnyala;
 
-import android.content.Context;
-import android.os.PowerManager;
+import android.content.Intent;
+import android.os.Build;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
 public class KeepScreenOnTileService extends TileService {
-
-    private PowerManager.WakeLock wakeLock;
-    private boolean isKeepingOn = false;
 
     @Override
     public void onStartListening() {
@@ -19,54 +16,33 @@ public class KeepScreenOnTileService extends TileService {
     @Override
     public void onClick() {
         super.onClick();
-        if (isKeepingOn) {
-            releaseWakeLock();
+        if (KeepScreenOnService.isRunning) {
+            Intent stopIntent = new Intent(this, KeepScreenOnService.class);
+            stopIntent.setAction(KeepScreenOnService.ACTION_STOP);
+            startService(stopIntent);
+            updateTileState(false);
         } else {
-            acquireWakeLock();
-        }
-        updateTileState();
-    }
-
-    private void acquireWakeLock() {
-        PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (powerManager != null) {
-            if (wakeLock == null) {
-                wakeLock = powerManager.newWakeLock(
-                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE,
-                        "LayarNyala::KeepScreenOnTag"
-                );
+            Intent startIntent = new Intent(this, KeepScreenOnService.class);
+            startIntent.setAction(KeepScreenOnService.ACTION_START);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(startIntent);
+            } else {
+                startService(startIntent);
             }
-            if (!wakeLock.isHeld()) {
-                wakeLock.acquire();
-            }
-            isKeepingOn = true;
+            updateTileState(true);
         }
-    }
-
-    private void releaseWakeLock() {
-        if (wakeLock != null && wakeLock.isHeld()) {
-            wakeLock.release();
-        }
-        isKeepingOn = false;
     }
 
     private void updateTileState() {
+        updateTileState(KeepScreenOnService.isRunning);
+    }
+
+    private void updateTileState(boolean active) {
         Tile tile = getQsTile();
         if (tile == null) return;
 
-        if (isKeepingOn) {
-            tile.setState(Tile.STATE_ACTIVE);
-            tile.setLabel("Layar Nyala");
-        } else {
-            tile.setState(Tile.STATE_INACTIVE);
-            tile.setLabel("Layar Nyala");
-        }
+        tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        tile.setLabel("Layar Nyala");
         tile.updateTile();
-    }
-
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        releaseWakeLock();
     }
 }
