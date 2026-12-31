@@ -7,9 +7,16 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.PixelFormat;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
 
@@ -23,6 +30,8 @@ public class KeepScreenOnService extends Service {
 
     public static boolean isRunning = false;
     private PowerManager.WakeLock wakeLock;
+    private WindowManager windowManager;
+    private View keepOnView;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -33,6 +42,7 @@ public class KeepScreenOnService extends Service {
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
+        windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
     }
 
     @Override
@@ -42,13 +52,59 @@ public class KeepScreenOnService extends Service {
             return START_NOT_STICKY;
         }
 
+        // Cek izin "Tampil di atas aplikasi lain" (diperlukan untuk FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Izinkan 'Tampil di atas aplikasi lain' untuk Layar Nyala", Toast.LENGTH_LONG).show();
+            Intent permIntent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(permIntent);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         if (!isRunning) {
             acquireWakeLock();
+            showKeepOnView();
             startForeground(NOTIFICATION_ID, buildNotification());
             isRunning = true;
         }
 
         return START_STICKY;
+    }
+
+    private void showKeepOnView() {
+        if (windowManager == null || keepOnView != null) return;
+
+        keepOnView = new View(this);
+        int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                1,
+                1,
+                layoutFlag,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 0;
+        params.y = 0;
+
+        windowManager.addView(keepOnView, params);
+    }
+
+    private void removeKeepOnView() {
+        if (keepOnView != null && windowManager != null) {
+            try {
+                windowManager.removeView(keepOnView);
+            } catch (Exception ignored) {
+            }
+            keepOnView = null;
+        }
     }
 
     private void acquireWakeLock() {
@@ -107,6 +163,7 @@ public class KeepScreenOnService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        removeKeepOnView();
         releaseWakeLock();
         isRunning = false;
     }
